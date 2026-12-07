@@ -41,22 +41,27 @@
 #include "BaseInstance.h"
 #include "launch/LaunchTask.h"
 #include "ui/pages/BasePage.h"
+#include "ui/themes/ITheme.h"
 
 namespace Ui {
 class LogPage;
 }
 class QTextCharFormat;
+class QTimer;
 
 class LogFormatProxyModel : public QIdentityProxyModel {
    public:
-    LogFormatProxyModel(QObject* parent = nullptr) : QIdentityProxyModel(parent) {}
+    explicit LogFormatProxyModel(QObject* parent = nullptr);
     QVariant data(const QModelIndex& index, int role) const override;
     QFont getFont() const { return m_font; }
     void setFont(QFont font) { m_font = font; }
+    const LogColors& logColors() const { return m_logColors; }
+    void setLogColors(const LogColors& colors) { m_logColors = colors; }
     QModelIndex find(const QModelIndex& start, const QString& value, bool reverse) const;
 
    private:
     QFont m_font;
+    LogColors m_logColors;
 };
 
 class LogPage : public QWidget, public BasePage {
@@ -89,6 +94,8 @@ class LogPage : public QWidget, public BasePage {
     void findPreviousActivated();
 
     void onInstanceLaunchTaskChanged(LaunchTask* proc);
+    void scheduleThemeRefresh();
+    void refreshTheme();
 
    private:
     void modelStateToUI();
@@ -102,4 +109,5 @@ class LogPage : public QWidget, public BasePage {
 
     LogFormatProxyModel* m_proxy;
     shared_qobject_ptr<LogModel> m_model;
+    QTimer* m_themeRefreshTimer = nullptr;
 };
