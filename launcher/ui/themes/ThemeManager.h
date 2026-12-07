@@ -20,12 +20,15 @@
 
 #include <QDir>
 #include <QLoggingCategory>
+#include <QObject>
 #include <QString>
 #include <memory>
 
 #include "IconTheme.h"
 #include "ui/themes/CatPack.h"
 #include "ui/themes/ITheme.h"
+#include "ui/themes/MaterialPalette.h"
+#include "ui/themes/WallpaperBackdrop.h"
 
 inline auto themeDebugLog() {
     return qDebug() << "[Theme]";
@@ -34,10 +37,12 @@ inline auto themeWarningLog() {
     return qWarning() << "[Theme]";
 }
 
-class ThemeManager {
+class ThemeManager : public QObject {
+    Q_OBJECT
+
    public:
-    ThemeManager();
-    ~ThemeManager();
+    explicit ThemeManager(QObject* parent = nullptr);
+    ~ThemeManager() override;
 
     QList<IconTheme*> getValidIconThemes();
     QList<ITheme*> getValidApplicationThemes();
@@ -58,7 +63,26 @@ class ThemeManager {
 
     const LogColors& getLogColors() { return m_logColors; }
 
+    const MaterialTokens& materialTokens() const { return m_tokens; }
+    WallpaperBackdrop* wallpaperBackdrop() { return &m_backdrop; }
+    const WallpaperBackdrop* wallpaperBackdrop() const { return &m_backdrop; }
+    bool isAxelThemeActive() const;
+    QString activeThemeId() const { return m_activeThemeId; }
+    bool isReducedTransparency() const { return m_reducedTransparency; }
+    qreal glassOpacity() const { return m_glassOpacity; }
+    qreal bgScrimOpacity() const { return m_bgScrimOpacity; }
+    MaterialTokens tokensForMode(MaterialMode mode) const;
+
+    static bool isAxelThemeId(const QString& id);
+    static MaterialMode materialModeForThemeId(const QString& id);
+
     void refresh();
+
+   public slots:
+    void updateAppearance();
+
+   signals:
+    void themeChanged();
 
    private:
     std::map<QString, std::unique_ptr<ITheme>> m_themes;
@@ -71,6 +95,16 @@ class ThemeManager {
     QString m_defaultStyle;
     LogColors m_logColors;
 
+    WallpaperBackdrop m_backdrop;
+    MaterialTokens m_tokens;
+    QString m_activeThemeId;
+    MaterialMode m_activeMode = MaterialMode::Dark;
+    qreal m_glassOpacity = MaterialPalette::kDefaultGlassOpacity;
+    qreal m_bgScrimOpacity = 0.45;
+    bool m_reducedTransparency = false;
+    bool m_autoSeed = true;
+    QString m_manualSeedColor;
+
     void initializeThemes();
     void initializeCatPacks();
     QString addTheme(std::unique_ptr<ITheme> theme);
@@ -79,6 +113,8 @@ class ThemeManager {
     QString addCatPack(std::unique_ptr<CatPack> catPack);
     void initializeIcons();
     void initializeWidgets();
+    uint32_t resolveSeedForMode(MaterialMode mode) const;
+    void syncAppearanceFromSettings(MaterialMode mode);
 
     // On non-Mac systems, this is a no-op.
     void setTitlebarColorOnMac(WId windowId, const QColor& color);

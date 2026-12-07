@@ -19,23 +19,26 @@
 #include "ThemeManager.h"
 
 #include <QApplication>
+#include <QColor>
 #include <QDir>
 #include <QDirListing>
 #include <QIcon>
 #include <QImageReader>
 #include <QStyle>
 #include <QStyleFactory>
+#include <algorithm>
 #include "Result.h"
 #include "ui/themes/BrightTheme.h"
 #include "ui/themes/CatPack.h"
 #include "ui/themes/CustomTheme.h"
 #include "ui/themes/DarkTheme.h"
+#include "ui/themes/OledTheme.h"
 #include "ui/themes/SystemTheme.h"
 
 #include "Application.h"
 #include "settings/SettingsObject.h"
 
-ThemeManager::ThemeManager()
+ThemeManager::ThemeManager(QObject* parent) : QObject(parent), m_backdrop(this)
 {
     QIcon::setFallbackThemeName(QIcon::themeName());
     auto searchPaths = QIcon::themeSearchPaths();
@@ -50,6 +53,13 @@ ThemeManager::ThemeManager()
     themeDebugLog() << "System theme seems to be:" << m_defaultStyle;
 
     m_defaultPalette = QApplication::palette();
+
+    // Initialize default Material You tokens BEFORE initializeThemes() so
+    // DarkTheme/BrightTheme/OledTheme (and CustomTheme referencing DarkTheme)
+    // always have valid tokens while APPLICATION->themeManager() is still null.
+    m_activeMode = MaterialMode::Dark;
+    m_tokens = MaterialPalette::generateTokens(MaterialPalette::defaultBrandSeedArgb(m_activeMode), m_activeMode, m_glassOpacity,
+                                               m_reducedTransparency);
 
     initializeThemes();
     initializeCatPacks();
@@ -79,7 +89,8 @@ QString ThemeManager::addTheme(std::unique_ptr<ITheme> theme)
 /// @return Theme at themeId
 ITheme* ThemeManager::getTheme(const QString& themeId)
 {
-    return m_themes[themeId].get();
+    auto it = m_themes.find(themeId);
+    return it != m_themes.end() ? it->second.get() : nullptr;
 }
 
 QString ThemeManager::addIconTheme(IconTheme theme)
@@ -143,9 +154,10 @@ void ThemeManager::initializeWidgets()
 {
     themeDebugLog() << "<> Initializing Widget Themes";
     themeDebugLog() << "Loading Built-in Theme:" << addTheme(std::make_unique<SystemTheme>(m_defaultStyle, m_defaultPalette, true));
-    auto darkThemeId = addTheme(std::make_unique<DarkTheme>());
+    auto darkThemeId = addTheme(std::make_unique<DarkTheme>(this));
     themeDebugLog() << "Loading Built-in Theme:" << darkThemeId;
-    themeDebugLog() << "Loading Built-in Theme:" << addTheme(std::make_unique<BrightTheme>());
+    themeDebugLog() << "Loading Built-in Theme:" << addTheme(std::make_unique<BrightTheme>(this));
+    themeDebugLog() << "Loading Built-in Theme:" << addTheme(std::make_unique<OledTheme>(this));
 
     themeDebugLog() << "<> Initializing System Widget Themes";
     QStringList styles = QStyleFactory::keys();
@@ -261,17 +273,107 @@ void ThemeManager::setIconTheme(const QString& name)
     QIcon::setThemeName(name);
 }
 
+bool ThemeManager::isAxelThemeId(const QString& id)
+{
+    return id == QLatin1String("dark") || id == QLatin1String("bright") || id == QLatin1String("oled");
+}
+
+MaterialMode ThemeManager::materialModeForThemeId(const QString& id)
+{
+    if (id == QLatin1String("bright")) {
+        return MaterialMode::Light;
+    }
+    if (id == QLatin1String("oled")) {
+        return MaterialMode::Oled;
+    }
+    return MaterialMode::Dark;
+}
+
+bool ThemeManager::isAxelThemeActive() const
+{
+    return isAxelThemeId(m_activeThemeId);
+}
+
+uint32_t ThemeManager::resolveSeedForMode(MaterialMode mode) const
+{
+    if (m_autoSeed && m_backdrop.hasWallpaper()) {
+        return MaterialPalette::extractSeedFromImage(m_backdrop.seedImage(), mode);
+    }
+    if (!m_manualSeedColor.isEmpty()) {
+        const QColor parsed(m_manualSeedColor);
+        if (parsed.isValid()) {
+            return static_cast<uint32_t>(parsed.rgb());
+        }
+    }
+    return MaterialPalette::defaultBrandSeedArgb(mode);
+}
+
+MaterialTokens ThemeManager::tokensForMode(MaterialMode mode) const
+{
+    if (mode == m_activeMode) {
+        return m_tokens;
+    }
+    return MaterialPalette::generateTokens(resolveSeedForMode(mode), mode, m_glassOpacity, m_reducedTransparency);
+}
+
+void ThemeManager::syncAppearanceFromSettings(MaterialMode mode)
+{
+    m_activeMode = mode;
+
+    if (APPLICATION && APPLICATION->settings()) {
+        auto* settings = APPLICATION->settings();
+        const QString wallpaperPath = settings->get("WallpaperPath").toString();
+        const int blurRadius = std::clamp(settings->get("WallpaperBlurRadius").toInt(), WallpaperBackdrop::kMinBlurRadius,
+                                          WallpaperBackdrop::kMaxBlurRadius);
+        const int glassOpacityPct = std::clamp(settings->get("GlassOpacity").toInt(), 40, 95);
+        const int scrimOpacityPct = std::clamp(settings->get("BgScrimOpacity").toInt(), 0, 80);
+
+        m_glassOpacity = static_cast<qreal>(glassOpacityPct) / 100.0;
+        m_bgScrimOpacity = static_cast<qreal>(scrimOpacityPct) / 100.0;
+        m_autoSeed = settings->get("MaterialAutoSeed").toBool();
+        m_manualSeedColor = settings->get("MaterialSeedColor").toString().trimmed();
+        m_reducedTransparency = settings->get("ReducedTransparency").toBool();
+
+        m_backdrop.setWallpaperPath(wallpaperPath);
+        m_backdrop.setBlurRadius(blurRadius);
+    }
+
+    const uint32_t seedArgb = resolveSeedForMode(m_activeMode);
+    m_tokens = MaterialPalette::generateTokens(seedArgb, m_activeMode, m_glassOpacity, m_reducedTransparency);
+}
+
+void ThemeManager::updateAppearance()
+{
+    const MaterialMode mode = isAxelThemeActive() ? materialModeForThemeId(m_activeThemeId) : m_activeMode;
+    syncAppearanceFromSettings(mode);
+
+    if (isAxelThemeActive()) {
+        if (auto* theme = getTheme(m_activeThemeId)) {
+            QApplication::setPalette(theme->colorScheme());
+            APPLICATION->setStyleSheet(theme->appStyleSheet());
+            setTitlebarColorOfAllWindowsOnMac(qApp->palette().window().color());
+            m_logColors = theme->logColorScheme();
+        }
+    }
+
+    emit themeChanged();
+}
+
 void ThemeManager::setApplicationTheme(const QString& name, bool initial)
 {
-    auto systemPalette = qApp->palette();
     auto themeIter = m_themes.find(name);
     if (themeIter != m_themes.end()) {
         auto& theme = themeIter->second;
         themeDebugLog() << "applying theme" << theme->name();
+        m_activeThemeId = name;
+        if (isAxelThemeId(name)) {
+            syncAppearanceFromSettings(materialModeForThemeId(name));
+        }
         theme->apply(initial);
         setTitlebarColorOfAllWindowsOnMac(qApp->palette().window().color());
 
         m_logColors = theme->logColorScheme();
+        emit themeChanged();
     } else {
         themeWarningLog() << "Tried to set invalid theme:" << name;
     }
@@ -283,8 +385,8 @@ void ThemeManager::applyCurrentlySelectedTheme(bool initial)
     setIconTheme(settings->get("IconTheme").toString());
     themeDebugLog() << "<> Icon theme set.";
     auto applicationTheme = settings->get("ApplicationTheme").toString();
-    if (applicationTheme == "") {
-        applicationTheme = m_defaultStyle;
+    if (applicationTheme.isEmpty()) {
+        applicationTheme = QStringLiteral("dark");
     }
     setApplicationTheme(applicationTheme, initial);
     themeDebugLog() << "<> Application theme set.";
