@@ -97,6 +97,8 @@ class PageContainer : public QWidget, public BasePageContainer {
    private:
     void createUI();
     void retranslate();
+    void applyAxelTheme();
+    void updatePageTransparency(QWidget* widget, bool axelActive);
 
    public slots:
     void help();

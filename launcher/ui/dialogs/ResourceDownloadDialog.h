@@ -30,8 +30,11 @@
 #include "ui/pages/BasePageProvider.h"
 
 class BaseInstance;
+class FramelessWindowChrome;
+class FrostedTitleBar;
 class ModFolderModel;
 class PageContainer;
+class QPaintEvent;
 class QVBoxLayout;
 class QDialogButtonBox;
 class ResourceDownloadTask;
@@ -118,11 +121,15 @@ class ResourceDownloadDialog : public QDialog, public BasePageProvider {
     GetModDependenciesTask::Ptr getModDependenciesTask();
 
     void initPages(QList<BasePage*> pages);
+    void paintEvent(QPaintEvent* event) override;
+    void updateAxelChrome();
 
    protected:
     ResourceFolderModel* m_baseModel;
 
     PageContainer* m_container = nullptr;
+    FramelessWindowChrome* m_framelessChrome = nullptr;
+    FrostedTitleBar* m_titleBar = nullptr;
 
     QDialogButtonBox m_buttons;
     QVBoxLayout m_verticalLayout;

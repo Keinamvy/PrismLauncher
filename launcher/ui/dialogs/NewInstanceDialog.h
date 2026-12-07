@@ -44,9 +44,12 @@ namespace Ui {
 class NewInstanceDialog;
 }
 
+class FramelessWindowChrome;
+class FrostedTitleBar;
 class PageContainer;
 class QCheckBox;
 class QDialogButtonBox;
+class QPaintEvent;
 class ImportPage;
 class FlamePage;
 
@@ -88,13 +91,19 @@ class NewInstanceDialog : public QDialog, public BasePageProvider {
     void on_instNameTextBox_textChanged(const QString& arg1);
     void selectedPageChanged(BasePage* previous, BasePage* selected);
 
+   protected:
+    void paintEvent(QPaintEvent* event) override;
+
    private:
     void importIconNow();
+    void updateAxelChrome();
     bool eventFilter(QObject* watched, QEvent* event) override;
 
    private:
     Ui::NewInstanceDialog* ui = nullptr;
     PageContainer* m_container = nullptr;
+    FramelessWindowChrome* m_framelessChrome = nullptr;
+    FrostedTitleBar* m_titleBar = nullptr;
     QDialogButtonBox* m_buttons = nullptr;
     QCheckBox* m_copyTemplateDirCheckbox = nullptr;
 

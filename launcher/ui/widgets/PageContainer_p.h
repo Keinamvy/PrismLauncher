@@ -20,18 +20,16 @@
 #include <QScrollBar>
 #include <QStyledItemDelegate>
 
+class QPainter;
+class QPaintEvent;
 class BasePage;
 const int pageIconSize = 24;
 
 class PageViewDelegate : public QStyledItemDelegate {
    public:
-    PageViewDelegate(QObject* parent) : QStyledItemDelegate(parent) {}
-    QSize sizeHint(const QStyleOptionViewItem& option, const QModelIndex& index) const
-    {
-        QSize size = QStyledItemDelegate::sizeHint(option, index);
-        size.setHeight(qMax(size.height(), 32));
-        return size;
-    }
+    explicit PageViewDelegate(QObject* parent) : QStyledItemDelegate(parent) {}
+    QSize sizeHint(const QStyleOptionViewItem& option, const QModelIndex& index) const override;
+    void paint(QPainter* painter, const QStyleOptionViewItem& option, const QModelIndex& index) const override;
 };
 
 class PageModel : public QAbstractListModel {
@@ -84,14 +82,18 @@ class PageModel : public QAbstractListModel {
 
 class PageView : public QListView {
    public:
-    PageView(QWidget* parent = 0) : QListView(parent)
+    explicit PageView(QWidget* parent = nullptr) : QListView(parent)
     {
         setSizePolicy(QSizePolicy::MinimumExpanding, QSizePolicy::Expanding);
         setItemDelegate(new PageViewDelegate(this));
         setHorizontalScrollBarPolicy(Qt::ScrollBarAlwaysOff);
+        setMouseTracking(true);
+        if (viewport()) {
+            viewport()->setAttribute(Qt::WA_Hover, true);
+        }
     }
 
-    virtual QSize sizeHint() const
+    QSize sizeHint() const override
     {
         int width = sizeHintForColumn(0) + frameWidth() * 2 + 5;
         if (verticalScrollBar()->isVisible())
@@ -99,10 +101,13 @@ class PageView : public QListView {
         return QSize(width, 100);
     }
 
-    virtual bool eventFilter(QObject* obj, QEvent* event)
+    bool eventFilter(QObject* obj, QEvent* event) override
     {
         if (obj == verticalScrollBar() && (event->type() == QEvent::Show || event->type() == QEvent::Hide))
             updateGeometry();
         return QListView::eventFilter(obj, event);
     }
+
+   protected:
+    void paintEvent(QPaintEvent* event) override;
 };

@@ -59,8 +59,11 @@
 #include <QDirListing>
 #include <QFileDialog>
 #include <QLayout>
+#include <QPaintEvent>
+#include <QPainter>
 #include <QPushButton>
 #include <QScreen>
+#include <QStyle>
 #include <QTimer>
 #include <QValidator>
 #include <utility>
@@ -73,6 +76,9 @@
 #include "ui/pages/modplatform/legacy_ftb/Page.h"
 #include "ui/pages/modplatform/modrinth/ModrinthPage.h"
 #include "ui/pages/modplatform/technic/TechnicPage.h"
+#include "ui/themes/ThemeManager.h"
+#include "ui/themes/WallpaperBackdrop.h"
+#include "ui/widgets/FramelessWindowChrome.h"
 #include "ui/widgets/PageContainer.h"
 
 NewInstanceDialog::NewInstanceDialog(const QString& initialGroup,
@@ -115,6 +121,26 @@ NewInstanceDialog::NewInstanceDialog(const QString& initialGroup,
     m_container->setSizePolicy(QSizePolicy::Policy::Preferred, QSizePolicy::Policy::Expanding);
     m_container->layout()->setContentsMargins(0, 0, 0, 0);
     ui->verticalLayout->insertWidget(2, m_container);
+
+    if (FramelessWindowChrome::shouldEnable()) {
+        m_framelessChrome = new FramelessWindowChrome(this, this);
+        if (m_framelessChrome->isActive()) {
+            m_titleBar = new FrostedTitleBar(this);
+            m_titleBar->setTargetWindow(this);
+            m_titleBar->setWindowControlsVisible(false, true, true);
+            m_titleBar->setCornerRadius(m_framelessChrome->currentCornerRadius());
+            ui->verticalLayout->setContentsMargins(0, 0, 0, 0);
+            ui->gridLayout_2->setContentsMargins(9, 9, 9, 0);
+            ui->verticalLayout->insertWidget(0, m_titleBar);
+
+            connect(m_framelessChrome, &FramelessWindowChrome::cornerRadiusChanged, this, [this](qreal radius) {
+                if (m_titleBar) {
+                    m_titleBar->setCornerRadius(radius);
+                }
+                update();
+            });
+        }
+    }
 
     m_copyTemplateDirCheckbox = new QCheckBox(this);
     m_copyTemplateDirCheckbox->setText(tr("Use instance template"));
@@ -163,6 +189,11 @@ NewInstanceDialog::NewInstanceDialog(const QString& initialGroup,
     okButton->setDefault(true);
     okButton->setAutoDefault(true);
     okButton->setText(tr("OK"));
+    okButton->setProperty("m3Role", QStringLiteral("primary"));
+    if (auto* st = okButton->style()) {
+        st->unpolish(okButton);
+        st->polish(okButton);
+    }
     connect(okButton, &QPushButton::clicked, this, &NewInstanceDialog::accept);
 
     auto* cancelButton = m_buttons->button(QDialogButtonBox::Cancel);
@@ -205,6 +236,63 @@ NewInstanceDialog::NewInstanceDialog(const QString& initialGroup,
     }
 
     connect(m_container, &PageContainer::selectedPageChanged, this, &NewInstanceDialog::selectedPageChanged);
+
+    updateAxelChrome();
+    if (APPLICATION && APPLICATION->themeManager()) {
+        auto* tm = APPLICATION->themeManager();
+        connect(tm, &ThemeManager::themeChanged, this, [this] { updateAxelChrome(); });
+        connect(tm->wallpaperBackdrop(), &WallpaperBackdrop::backdropChanged, this, [this] {
+            if (m_titleBar) {
+                m_titleBar->update();
+            }
+            update();
+        });
+    }
+}
+
+void NewInstanceDialog::updateAxelChrome()
+{
+    auto* tm = APPLICATION ? APPLICATION->themeManager() : nullptr;
+    if (m_titleBar && tm) {
+        m_titleBar->setTokens(tm->materialTokens());
+        m_titleBar->setBackdrop(tm->isAxelThemeActive() ? tm->wallpaperBackdrop() : nullptr, tm->isReducedTransparency());
+        m_titleBar->setCornerRadius(m_framelessChrome ? m_framelessChrome->currentCornerRadius() : 0.0);
+        m_titleBar->update();
+    }
+    update();
+}
+
+void NewInstanceDialog::paintEvent(QPaintEvent* event)
+{
+    auto* tm = APPLICATION ? APPLICATION->themeManager() : nullptr;
+    if (!tm || !tm->isAxelThemeActive()) {
+        QDialog::paintEvent(event);
+        return;
+    }
+
+    QPainter painter(this);
+    painter.setRenderHint(QPainter::Antialiasing, true);
+
+    const QRect r = rect();
+    const bool frameless = m_framelessChrome && m_framelessChrome->isActive();
+    if (frameless) {
+        painter.setCompositionMode(QPainter::CompositionMode_Source);
+        painter.fillRect(r, Qt::transparent);
+        painter.setCompositionMode(QPainter::CompositionMode_SourceOver);
+        painter.setClipPath(m_framelessChrome->clipPath(QRectF(r)));
+    }
+
+    const auto& tokens = tm->materialTokens();
+    if (tm->isReducedTransparency()) {
+        painter.fillRect(r, tokens.surface);
+    } else {
+        tm->wallpaperBackdrop()->paintBackdrop(&painter, r, tokens.scrim, tm->bgScrimOpacity(), tokens.viewportTint);
+    }
+
+    if (frameless) {
+        painter.setClipping(false);
+        m_framelessChrome->paintWindowFrame(&painter, r, tokens);
+    }
 }
 
 void NewInstanceDialog::reject()

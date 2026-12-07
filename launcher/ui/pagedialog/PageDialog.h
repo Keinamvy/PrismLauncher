@@ -18,7 +18,10 @@
 #include <QDialog>
 #include "ui/pages/BasePageProvider.h"
 
+class FramelessWindowChrome;
+class FrostedTitleBar;
 class PageContainer;
+class QPaintEvent;
 class PageDialog : public QDialog {
     Q_OBJECT
    public:
@@ -28,11 +31,17 @@ class PageDialog : public QDialog {
    signals:
     void applied();
 
+   protected:
+    void paintEvent(QPaintEvent* event) override;
+
    private:
     void accept() override;
     void closeEvent(QCloseEvent* event) override;
     bool handleClose();
+    void updateAxelChrome();
 
    private:
     PageContainer* m_container;
+    FramelessWindowChrome* m_framelessChrome = nullptr;
+    FrostedTitleBar* m_titleBar = nullptr;
 };

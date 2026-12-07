@@ -20,7 +20,10 @@
 #include "ResourceDownloadDialog.h"
 #include <QList>
 
+#include <QPaintEvent>
+#include <QPainter>
 #include <QPushButton>
+#include <QStyle>
 #include <algorithm>
 #include <utility>
 
@@ -48,6 +51,9 @@
 
 #include "modplatform/flame/FlameAPI.h"
 #include "modplatform/modrinth/ModrinthAPI.h"
+#include "ui/themes/ThemeManager.h"
+#include "ui/themes/WallpaperBackdrop.h"
+#include "ui/widgets/FramelessWindowChrome.h"
 #include "ui/widgets/PageContainer.h"
 
 namespace ResourceDownload {
@@ -85,6 +91,11 @@ ResourceDownloadDialog::ResourceDownloadDialog(QWidget* parent,
     okButton->setAutoDefault(true);
     okButton->setText(tr("Review and confirm"));
     okButton->setShortcut(tr("Ctrl+Return"));
+    okButton->setProperty("m3Role", QStringLiteral("primary"));
+    if (auto* st = okButton->style()) {
+        st->unpolish(okButton);
+        st->polish(okButton);
+    }
 
     auto* cancelButton = m_buttons.button(QDialogButtonBox::Cancel);
     cancelButton->setDefault(false);
@@ -97,6 +108,83 @@ ResourceDownloadDialog::ResourceDownloadDialog(QWidget* parent,
     setWindowModality(Qt::WindowModal);
 
     setWindowTitle(dialogTitle());
+
+    if (FramelessWindowChrome::shouldEnable()) {
+        m_framelessChrome = new FramelessWindowChrome(this, this);
+        if (m_framelessChrome->isActive()) {
+            m_titleBar = new FrostedTitleBar(this);
+            m_titleBar->setTargetWindow(this);
+            m_titleBar->setWindowControlsVisible(false, true, true);
+            m_titleBar->setCornerRadius(m_framelessChrome->currentCornerRadius());
+            m_verticalLayout.setSpacing(0);
+            m_verticalLayout.setContentsMargins(0, 0, 0, 0);
+            m_verticalLayout.insertWidget(0, m_titleBar);
+
+            connect(m_framelessChrome, &FramelessWindowChrome::cornerRadiusChanged, this, [this](qreal radius) {
+                if (m_titleBar) {
+                    m_titleBar->setCornerRadius(radius);
+                }
+                update();
+            });
+        }
+    }
+
+    updateAxelChrome();
+    if (APPLICATION && APPLICATION->themeManager()) {
+        auto* tm = APPLICATION->themeManager();
+        connect(tm, &ThemeManager::themeChanged, this, [this] { updateAxelChrome(); });
+        connect(tm->wallpaperBackdrop(), &WallpaperBackdrop::backdropChanged, this, [this] {
+            if (m_titleBar) {
+                m_titleBar->update();
+            }
+            update();
+        });
+    }
+}
+
+void ResourceDownloadDialog::updateAxelChrome()
+{
+    auto* tm = APPLICATION ? APPLICATION->themeManager() : nullptr;
+    if (m_titleBar && tm) {
+        m_titleBar->setTokens(tm->materialTokens());
+        m_titleBar->setBackdrop(tm->isAxelThemeActive() ? tm->wallpaperBackdrop() : nullptr, tm->isReducedTransparency());
+        m_titleBar->setCornerRadius(m_framelessChrome ? m_framelessChrome->currentCornerRadius() : 0.0);
+        m_titleBar->update();
+    }
+    update();
+}
+
+void ResourceDownloadDialog::paintEvent(QPaintEvent* event)
+{
+    auto* tm = APPLICATION ? APPLICATION->themeManager() : nullptr;
+    if (!tm || !tm->isAxelThemeActive()) {
+        QDialog::paintEvent(event);
+        return;
+    }
+
+    QPainter painter(this);
+    painter.setRenderHint(QPainter::Antialiasing, true);
+
+    const QRect r = rect();
+    const bool frameless = m_framelessChrome && m_framelessChrome->isActive();
+    if (frameless) {
+        painter.setCompositionMode(QPainter::CompositionMode_Source);
+        painter.fillRect(r, Qt::transparent);
+        painter.setCompositionMode(QPainter::CompositionMode_SourceOver);
+        painter.setClipPath(m_framelessChrome->clipPath(QRectF(r)));
+    }
+
+    const auto& tokens = tm->materialTokens();
+    if (tm->isReducedTransparency()) {
+        painter.fillRect(r, tokens.surface);
+    } else {
+        tm->wallpaperBackdrop()->paintBackdrop(&painter, r, tokens.scrim, tm->bgScrimOpacity(), tokens.viewportTint);
+    }
+
+    if (frameless) {
+        painter.setClipping(false);
+        m_framelessChrome->paintWindowFrame(&painter, r, tokens);
+    }
 }
 
 void ResourceDownloadDialog::accept()
