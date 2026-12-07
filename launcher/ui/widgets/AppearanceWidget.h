@@ -19,7 +19,9 @@
 
 #pragma once
 
+#include <QColor>
 #include <QDialog>
+#include <QTimer>
 
 #include <translations/TranslationsModel.h>
 #include <QTextCursor>
@@ -50,6 +52,14 @@ class AppearanceWidget : public QWidget {
     void applyWidgetTheme(int index);
     void applyCatTheme(int index);
 
+    void browseWallpaper();
+    void clearWallpaper();
+    void pickSeedColor();
+    void updateAxelSliderLabels();
+    void updateSeedColorButton();
+    void updateFramelessControlState();
+    QColor effectiveSeedColor() const;
+
     void updateConsolePreview();
     void updateCatPreview();
 
@@ -57,4 +67,6 @@ class AppearanceWidget : public QWidget {
     bool m_themeSettingsLoaded = false;
     QTextCharFormat m_defaultFormat;
     bool m_themesOnly;
+    QColor m_seedColor;
+    QTimer m_blurDebounceTimer;
 };
