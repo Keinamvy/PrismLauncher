@@ -1717,7 +1717,9 @@ MainWindow* Application::showMainWindow(bool minimized)
         m_mainWindow->activateWindow();
     } else {
         m_mainWindow = new MainWindow();
-        m_mainWindow->restoreState(QByteArray::fromBase64(APPLICATION->settings()->get("MainWindowState").toString().toUtf8()));
+        const QString mainWindowState = APPLICATION->settings()->get("MainWindowState").toString();
+        m_mainWindow->restoreState(QByteArray::fromBase64(mainWindowState.toUtf8()));
+        m_mainWindow->syncNewsBarVisibility(mainWindowState.isEmpty());
         m_mainWindow->restoreGeometry(QByteArray::fromBase64(APPLICATION->settings()->get("MainWindowGeometry").toString().toUtf8()));
 
         if (minimized) {

@@ -47,9 +47,12 @@
 #include "minecraft/auth/MinecraftAccount.h"
 
 class EditableLabel;
+class FramelessWindowChrome;
+class FrostedTitleBar;
 class LaunchController;
 class NewsChecker;
 class QLabel;
+class QPaintEvent;
 class QTextEdit;
 class QToolButton;
 class InstanceProxyModel;
@@ -79,11 +82,13 @@ class MainWindow : public QMainWindow {
     void updatesAllowedChanged(bool allowed);
 
     void processURLs(QList<QUrl> urls);
+    void syncNewsBarVisibility(bool stateWasEmpty = false);
    signals:
     void isClosing();
 
    protected:
     QMenu* createPopupMenu() override;
+    void paintEvent(QPaintEvent* event) override;
 
    private slots:
     void onCatToggled(bool);
@@ -242,6 +247,7 @@ class MainWindow : public QMainWindow {
     void instanceFromInstanceTask(InstanceTask* task);
 
     void handleInstanceRename(const QString& before, const QString& after);
+    void updateAxelAppearance();
 
    private:
     Ui::MainWindow* ui;
@@ -258,6 +264,8 @@ class MainWindow : public QMainWindow {
     EditableLabel* m_nameLabel = nullptr;
     QToolButton* helpMenuButton = nullptr;
     KonamiCode* secretEventFilter = nullptr;
+    FramelessWindowChrome* m_framelessChrome = nullptr;
+    FrostedTitleBar* m_titleBar = nullptr;
 
     unique_qobject_ptr<NewsChecker> m_newsChecker;
 

@@ -2,9 +2,16 @@
 
 #include <QContextMenuEvent>
 #include <QCryptographicHash>
+#include <QPaintEvent>
+#include <QPainter>
+#include <QStyle>
 #include <QToolButton>
 
 #include <algorithm>
+
+#include "Application.h"
+#include "ui/themes/ThemeManager.h"
+#include "ui/themes/WallpaperBackdrop.h"
 
 class ActionButton : public QToolButton {
     Q_OBJECT
@@ -194,6 +201,52 @@ void WideBar::removeAction(QAction* action)
     iter->bar_action->setVisible(false);
     removeAction(iter->bar_action);
     m_entries.erase(iter);
+}
+
+QWidget* WideBar::widgetForMenuAction(QAction* action) const
+{
+    auto iter = std::ranges::find_if(m_entries, [action](const BarEntry& entry) { return entry.menu_action == action; });
+    if (iter == m_entries.end() || !iter->bar_action) {
+        return nullptr;
+    }
+    return widgetForAction(iter->bar_action);
+}
+
+bool WideBar::setActionProperty(QAction* action, const char* name, const QVariant& value)
+{
+    QWidget* widget = widgetForMenuAction(action);
+    if (!widget) {
+        return false;
+    }
+
+    widget->setProperty(name, value);
+    if (QStyle* widgetStyle = widget->style()) {
+        widgetStyle->unpolish(widget);
+        widgetStyle->polish(widget);
+    }
+    widget->update();
+    return true;
+}
+
+void WideBar::paintEvent(QPaintEvent* event)
+{
+    auto* themeManager = APPLICATION ? APPLICATION->themeManager() : nullptr;
+    if (!themeManager || !themeManager->isAxelThemeActive() || !styleSheet().isEmpty()) {
+        QToolBar::paintEvent(event);
+        return;
+    }
+
+    QPainter painter(this);
+    const MaterialTokens& tokens = themeManager->materialTokens();
+    const QWidget* topWin = window();
+    const QPoint offset = topWin ? mapTo(topWin, QPoint(0, 0)) : QPoint(0, 0);
+    const QSize winSize = topWin ? topWin->size() : size();
+    const qreal dpr = devicePixelRatioF();
+
+    if (auto* backdrop = themeManager->wallpaperBackdrop()) {
+        backdrop->paintFrostedRegion(&painter, rect(), offset, winSize, dpr, GlassTier::Chrome, tokens.glassChrome, tokens.glassBorder,
+                                     tokens.glassSpecular, 0.0, themeManager->isReducedTransparency());
+    }
 }
 
 #include "WideBar.moc"
