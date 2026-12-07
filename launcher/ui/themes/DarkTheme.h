@@ -36,9 +36,12 @@
 
 #include "FusionTheme.h"
 
+class ThemeManager;
+
 class DarkTheme : public FusionTheme {
    public:
-    virtual ~DarkTheme() {}
+    explicit DarkTheme(ThemeManager* themeManager = nullptr);
+    ~DarkTheme() override = default;
 
     QString id() override;
     QString name() override;
@@ -48,4 +51,8 @@ class DarkTheme : public FusionTheme {
     QPalette colorScheme() override;
     double fadeAmount() override;
     QColor fadeColor() override;
+    LogColors logColorScheme() override;
+
+   private:
+    ThemeManager* m_themeManager = nullptr;
 };

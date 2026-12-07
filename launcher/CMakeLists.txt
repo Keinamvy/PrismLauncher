@@ -844,6 +844,8 @@ SET(LAUNCHER_SOURCES
     ui/setupwizard/LoginWizardPage.h
 
     # GUI - themes
+    ui/themes/AxelStyleSheet.cpp
+    ui/themes/AxelStyleSheet.h
     ui/themes/FusionTheme.cpp
     ui/themes/FusionTheme.h
     ui/themes/BrightTheme.cpp
@@ -852,6 +854,8 @@ SET(LAUNCHER_SOURCES
     ui/themes/CustomTheme.h
     ui/themes/DarkTheme.cpp
     ui/themes/DarkTheme.h
+    ui/themes/OledTheme.cpp
+    ui/themes/OledTheme.h
     ui/themes/ITheme.cpp
     ui/themes/ITheme.h
     ui/themes/HintOverrideProxyStyle.cpp

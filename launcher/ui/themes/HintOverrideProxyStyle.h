@@ -27,6 +27,9 @@ class HintOverrideProxyStyle : public QProxyStyle {
    public:
     explicit HintOverrideProxyStyle(QStyle* style);
 
+    using QProxyStyle::polish;
+    void polish(QWidget* widget) override;
+
     int styleHint(QStyle::StyleHint hint,
                   const QStyleOption* option = nullptr,
                   const QWidget* widget = nullptr,

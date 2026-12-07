@@ -36,9 +36,15 @@
 
 #include <QObject>
 
+#include "ui/themes/AxelStyleSheet.h"
+#include "ui/themes/MaterialPalette.h"
+#include "ui/themes/ThemeManager.h"
+
+BrightTheme::BrightTheme(ThemeManager* themeManager) : m_themeManager(themeManager) {}
+
 QString BrightTheme::id()
 {
-    return "bright";
+    return QStringLiteral("bright");
 }
 
 QString BrightTheme::name()
@@ -48,21 +54,10 @@ QString BrightTheme::name()
 
 QPalette BrightTheme::colorScheme()
 {
-    QPalette brightPalette;
-    brightPalette.setColor(QPalette::Window, QColor(255, 255, 255));
-    brightPalette.setColor(QPalette::WindowText, QColor(17, 17, 17));
-    brightPalette.setColor(QPalette::Base, QColor(250, 250, 250));
-    brightPalette.setColor(QPalette::AlternateBase, QColor(240, 240, 240));
-    brightPalette.setColor(QPalette::ToolTipBase, QColor(17, 17, 17));
-    brightPalette.setColor(QPalette::ToolTipText, QColor(255, 255, 255));
-    brightPalette.setColor(QPalette::Text, Qt::black);
-    brightPalette.setColor(QPalette::Button, QColor(249, 249, 249));
-    brightPalette.setColor(QPalette::ButtonText, Qt::black);
-    brightPalette.setColor(QPalette::BrightText, Qt::red);
-    brightPalette.setColor(QPalette::Link, QColor(37, 137, 164));
-    brightPalette.setColor(QPalette::Highlight, QColor(137, 207, 84));
-    brightPalette.setColor(QPalette::HighlightedText, Qt::black);
-    return fadeInactive(brightPalette, fadeAmount(), fadeColor());
+    const MaterialTokens tokens =
+        m_themeManager ? m_themeManager->tokensForMode(MaterialMode::Light)
+                       : MaterialPalette::generateTokens(MaterialPalette::defaultBrandSeedArgb(MaterialMode::Light), MaterialMode::Light);
+    return MaterialPalette::toQPalette(tokens);
 }
 
 double BrightTheme::fadeAmount()
@@ -72,19 +67,35 @@ double BrightTheme::fadeAmount()
 
 QColor BrightTheme::fadeColor()
 {
-    return QColor(255, 255, 255);
+    const MaterialTokens tokens =
+        m_themeManager ? m_themeManager->tokensForMode(MaterialMode::Light)
+                       : MaterialPalette::generateTokens(MaterialPalette::defaultBrandSeedArgb(MaterialMode::Light), MaterialMode::Light);
+    return tokens.surface;
 }
 
 bool BrightTheme::hasStyleSheet()
 {
-    return false;
+    return true;
 }
 
 QString BrightTheme::appStyleSheet()
 {
-    return QString();
+    const MaterialTokens tokens =
+        m_themeManager ? m_themeManager->tokensForMode(MaterialMode::Light)
+                       : MaterialPalette::generateTokens(MaterialPalette::defaultBrandSeedArgb(MaterialMode::Light), MaterialMode::Light);
+    const bool reducedTransparency = m_themeManager && m_themeManager->isReducedTransparency();
+    return AxelStyleSheet::generate(tokens, reducedTransparency);
 }
+
 QString BrightTheme::tooltip()
 {
-    return QString();
+    return QObject::tr("Axel Frosted Bright theme with dynamic Material You accents.");
+}
+
+LogColors BrightTheme::logColorScheme()
+{
+    const MaterialTokens tokens =
+        m_themeManager ? m_themeManager->tokensForMode(MaterialMode::Light)
+                       : MaterialPalette::generateTokens(MaterialPalette::defaultBrandSeedArgb(MaterialMode::Light), MaterialMode::Light);
+    return MaterialPalette::toLogColors(tokens);
 }
