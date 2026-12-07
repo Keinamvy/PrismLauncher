@@ -868,6 +868,8 @@ SET(LAUNCHER_SOURCES
     ui/themes/CatPainter.h
     ui/themes/WallpaperBackdrop.cpp
     ui/themes/WallpaperBackdrop.h
+    ui/themes/MaterialPalette.cpp
+    ui/themes/MaterialPalette.h
 
     # Processes
     LaunchMode.h
