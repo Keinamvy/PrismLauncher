@@ -1310,6 +1310,7 @@ target_link_libraries(Launcher_logic
     cmark::cmark
     LocalPeer
     Launcher_rainbow
+    material_color_utilities
 )
 if (TARGET ${Launcher_QT_DBUS})
     target_compile_definitions(Launcher_logic PUBLIC WITH_QTDBUS)
