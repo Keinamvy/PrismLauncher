@@ -47,6 +47,9 @@
 
 #include "QObjectPtr.h"
 
+class FramelessWindowChrome;
+class FrostedTitleBar;
+class QPaintEvent;
 class QPushButton;
 class PageContainer;
 class InstanceWindow : public QMainWindow, public BasePageContainer {
@@ -80,9 +83,11 @@ class InstanceWindow : public QMainWindow, public BasePageContainer {
    protected:
     bool event(QEvent* event) override;
     void closeEvent(QCloseEvent*) override;
+    void paintEvent(QPaintEvent* event) override;
 
    private:
     void updateButtons();
+    void updateAxelChrome();
 
    private:
     LaunchTask* m_proc;
@@ -91,6 +96,8 @@ class InstanceWindow : public QMainWindow, public BasePageContainer {
     bool m_ignoreDeactivate = false;
     bool m_restartQueued = false;
     PageContainer* m_container = nullptr;
+    FramelessWindowChrome* m_framelessChrome = nullptr;
+    FrostedTitleBar* m_titleBar = nullptr;
     QPushButton* m_closeButton = nullptr;
     QToolButton* m_launchButton = nullptr;
     QPushButton* m_restartButton = nullptr;

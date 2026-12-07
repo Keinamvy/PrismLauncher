@@ -40,10 +40,16 @@
 #include <QCloseEvent>
 #include <QHBoxLayout>
 #include <QMessageBox>
+#include <QPaintEvent>
+#include <QPainter>
 #include <QPushButton>
 #include <QScrollBar>
+#include <QStyle>
 #include <QTimer>
 
+#include "ui/themes/ThemeManager.h"
+#include "ui/themes/WallpaperBackdrop.h"
+#include "ui/widgets/FramelessWindowChrome.h"
 #include "ui/widgets/PageContainer.h"
 
 #include "InstancePageProvider.h"
@@ -61,6 +67,24 @@ InstanceWindow::InstanceWindow(MinecraftInstance* instance, QWidget* parent) : Q
     {
         setWindowIcon(icon);
         setWindowTitle(windowTitle);
+    }
+
+    // Optional Linux frameless rounded chrome + frosted titlebar
+    if (FramelessWindowChrome::shouldEnable()) {
+        m_framelessChrome = new FramelessWindowChrome(this, this);
+        if (m_framelessChrome->isActive()) {
+            m_titleBar = new FrostedTitleBar(this);
+            m_titleBar->setTargetWindow(this);
+            m_titleBar->setCornerRadius(m_framelessChrome->currentCornerRadius());
+            setMenuWidget(m_titleBar);
+
+            connect(m_framelessChrome, &FramelessWindowChrome::cornerRadiusChanged, this, [this](qreal radius) {
+                if (m_titleBar) {
+                    m_titleBar->setCornerRadius(radius);
+                }
+                update();
+            });
+        }
     }
 
     // Add page container
@@ -92,6 +116,11 @@ InstanceWindow::InstanceWindow(MinecraftInstance* instance, QWidget* parent) : Q
         m_launchButton->setToolTip(tr("Launch the instance"));
         m_launchButton->setPopupMode(QToolButton::MenuButtonPopup);
         m_launchButton->setMinimumWidth(80);  // HACK!!
+        m_launchButton->setProperty("m3Role", QStringLiteral("primary"));
+        if (auto* st = m_launchButton->style()) {
+            st->unpolish(m_launchButton);
+            st->polish(m_launchButton);
+        }
         horizontalLayout->addWidget(m_launchButton);
         connect(m_launchButton, &QPushButton::clicked, this, [this] { APPLICATION->launch(m_instance); });
 
@@ -107,6 +136,11 @@ InstanceWindow::InstanceWindow(MinecraftInstance* instance, QWidget* parent) : Q
         m_killButton->setText(tr("&Kill"));
         m_killButton->setToolTip(tr("Kill the running instance"));
         m_killButton->setShortcut(QKeySequence(tr("Ctrl+K")));
+        m_killButton->setProperty("m3Role", QStringLiteral("danger"));
+        if (auto* st = m_killButton->style()) {
+            st->unpolish(m_killButton);
+            st->polish(m_killButton);
+        }
         horizontalLayout->addWidget(m_killButton);
         connect(m_killButton, &QPushButton::clicked, this, [this] { APPLICATION->kill(m_instance); });
 
@@ -149,7 +183,64 @@ InstanceWindow::InstanceWindow(MinecraftInstance* instance, QWidget* parent) : Q
         static_cast<ManagedPackPage*>(m_container->getPage("managed_pack"))->setInstanceWindow(this);
     }
 
+    updateAxelChrome();
+    if (APPLICATION && APPLICATION->themeManager()) {
+        auto* tm = APPLICATION->themeManager();
+        connect(tm, &ThemeManager::themeChanged, this, [this] { updateAxelChrome(); });
+        connect(tm->wallpaperBackdrop(), &WallpaperBackdrop::backdropChanged, this, [this] {
+            if (m_titleBar) {
+                m_titleBar->update();
+            }
+            update();
+        });
+    }
+
     show();
+}
+
+void InstanceWindow::updateAxelChrome()
+{
+    auto* tm = APPLICATION ? APPLICATION->themeManager() : nullptr;
+    if (m_titleBar && tm) {
+        m_titleBar->setTokens(tm->materialTokens());
+        m_titleBar->setBackdrop(tm->isAxelThemeActive() ? tm->wallpaperBackdrop() : nullptr, tm->isReducedTransparency());
+        m_titleBar->setCornerRadius(m_framelessChrome ? m_framelessChrome->currentCornerRadius() : 0.0);
+        m_titleBar->update();
+    }
+    update();
+}
+
+void InstanceWindow::paintEvent(QPaintEvent* event)
+{
+    auto* tm = APPLICATION ? APPLICATION->themeManager() : nullptr;
+    if (!tm || !tm->isAxelThemeActive()) {
+        QMainWindow::paintEvent(event);
+        return;
+    }
+
+    QPainter painter(this);
+    painter.setRenderHint(QPainter::Antialiasing, true);
+
+    const QRect r = rect();
+    const bool frameless = m_framelessChrome && m_framelessChrome->isActive();
+    if (frameless) {
+        painter.setCompositionMode(QPainter::CompositionMode_Source);
+        painter.fillRect(r, Qt::transparent);
+        painter.setCompositionMode(QPainter::CompositionMode_SourceOver);
+        painter.setClipPath(m_framelessChrome->clipPath(QRectF(r)));
+    }
+
+    const auto& tokens = tm->materialTokens();
+    if (tm->isReducedTransparency()) {
+        painter.fillRect(r, tokens.surface);
+    } else {
+        tm->wallpaperBackdrop()->paintBackdrop(&painter, r, tokens.scrim, tm->bgScrimOpacity(), tokens.viewportTint);
+    }
+
+    if (frameless) {
+        painter.setClipping(false);
+        m_framelessChrome->paintWindowFrame(&painter, r, tokens);
+    }
 }
 
 void InstanceWindow::on_instanceStatusChanged(BaseInstance::Status, BaseInstance::Status newStatus)
