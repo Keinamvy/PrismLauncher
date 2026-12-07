@@ -66,9 +66,12 @@
 #include <QMenu>
 #include <QMenuBar>
 #include <QMessageBox>
+#include <QPaintEvent>
+#include <QPainter>
 #include <QProgressDialog>
 #include <QShortcut>
 #include <QStatusBar>
+#include <QStyle>
 #include <QTextEdit>
 #include <QToolBar>
 #include <QToolButton>
@@ -111,7 +114,9 @@
 #include "ui/instanceview/InstanceView.h"
 #include "ui/themes/ITheme.h"
 #include "ui/themes/ThemeManager.h"
+#include "ui/themes/WallpaperBackdrop.h"
 #include "ui/widgets/EditableLabel.h"
+#include "ui/widgets/FramelessWindowChrome.h"
 
 #include "minecraft/PackProfile.h"
 #include "minecraft/VersionFile.h"
@@ -156,6 +161,44 @@ MainWindow::MainWindow(QWidget* parent) : QMainWindow(parent), ui(new Ui::MainWi
 #ifndef QT_NO_ACCESSIBILITY
     setAccessibleName(BuildConfig.LAUNCHER_DISPLAYNAME);
 #endif
+
+    // Linux frameless window chrome + frosted titlebar (Axel themes only)
+    if (auto* themeManager = APPLICATION->themeManager();
+        themeManager && themeManager->isAxelThemeActive() && FramelessWindowChrome::shouldEnable()) {
+        m_framelessChrome = new FramelessWindowChrome(this, this);
+        if (m_framelessChrome->isActive()) {
+            m_titleBar = new FrostedTitleBar(this);
+            m_titleBar->setTargetWindow(this);
+            m_titleBar->setTitle(windowTitle());
+            m_titleBar->setTitleIcon(windowIcon());
+            m_titleBar->setCornerRadius(m_framelessChrome->currentCornerRadius());
+
+            // Transfer menu bar actions into a menu bar owned by FrostedTitleBar so
+            // setMenuWidget(m_titleBar) can safely retire the original QMainWindow menu bar
+            // while preserving Alt-key toggling and MenuBarInsteadOfToolBar.
+            QMenuBar* oldMenuBar = ui->menuBar;
+            auto* embeddedMenuBar = new QMenuBar(m_titleBar);
+            embeddedMenuBar->setObjectName(oldMenuBar->objectName());
+            embeddedMenuBar->setNativeMenuBar(false);
+            const auto menuActions = oldMenuBar->actions();
+            for (QAction* action : menuActions) {
+                if (QMenu* menu = action->menu()) {
+                    menu->setParent(embeddedMenuBar, menu->windowFlags());
+                }
+                embeddedMenuBar->addAction(action);
+            }
+            ui->menuBar = embeddedMenuBar;
+            m_titleBar->setEmbeddedMenuBar(ui->menuBar);
+            setMenuWidget(m_titleBar);
+
+            connect(m_framelessChrome, &FramelessWindowChrome::cornerRadiusChanged, this, [this](qreal radius) {
+                if (m_titleBar) {
+                    m_titleBar->setCornerRadius(radius);
+                }
+                update();
+            });
+        }
+    }
 
     // instance toolbar stuff
     {
@@ -205,6 +248,14 @@ MainWindow::MainWindow(QWidget* parent) : QMainWindow(parent), ui(new Ui::MainWi
         Q_ASSERT(m_instanceInfoWidget != nullptr);
 
         m_instanceToolBarTopSeparator = ui->instanceToolBar->insertSeparator(ui->actionLaunchInstance);
+
+        if (QWidget* launchButton = ui->instanceToolBar->widgetForMenuAction(ui->actionLaunchInstance)) {
+            launchButton->setProperty("m3Role", QStringLiteral("primary"));
+            if (QStyle* btnStyle = launchButton->style()) {
+                btnStyle->unpolish(launchButton);
+                btnStyle->polish(launchButton);
+            }
+        }
     }
 
     // set action menus
@@ -311,6 +362,13 @@ MainWindow::MainWindow(QWidget* parent) : QMainWindow(parent), ui(new Ui::MainWi
         connect(newsLabel, &QAbstractButton::clicked, this, &MainWindow::newsButtonClicked);
         connect(m_newsChecker.get(), &NewsChecker::newsLoaded, this, &MainWindow::updateNewsLabel);
         updateNewsLabel();
+
+        ui->newsToolBar->setVisible(APPLICATION->settings()->get("ShowNewsBar").toBool());
+        connect(ui->newsToolBar, &QToolBar::visibilityChanged, this, [this](bool visible) {
+            if (visible == !ui->newsToolBar->isHidden()) {
+                APPLICATION->settings()->set("ShowNewsBar", visible);
+            }
+        });
     }
 
     // Create the instance list widget
@@ -440,6 +498,14 @@ MainWindow::MainWindow(QWidget* parent) : QMainWindow(parent), ui(new Ui::MainWi
     // removing this looks stupid
     view->setFocus();
 
+    if (auto* themeManager = APPLICATION->themeManager()) {
+        connect(themeManager, &ThemeManager::themeChanged, this, &MainWindow::updateAxelAppearance);
+        if (auto* backdrop = themeManager->wallpaperBackdrop()) {
+            connect(backdrop, &WallpaperBackdrop::backdropChanged, this, &MainWindow::updateAxelAppearance);
+        }
+    }
+    updateAxelAppearance();
+
     retranslateUi();
 }
 
@@ -497,6 +563,117 @@ QMenu* MainWindow::createPopupMenu()
     filteredMenu->addAction(ui->actionLockToolbars);
 
     return filteredMenu;
+}
+
+void MainWindow::paintEvent(QPaintEvent* event)
+{
+    auto* themeManager = APPLICATION ? APPLICATION->themeManager() : nullptr;
+    if (!themeManager || !themeManager->isAxelThemeActive()) {
+        QMainWindow::paintEvent(event);
+        return;
+    }
+
+    QPainter painter(this);
+    const QRect r = rect();
+    const bool frameless = m_framelessChrome && m_framelessChrome->isActive();
+
+    if (frameless) {
+        painter.save();
+        painter.setCompositionMode(QPainter::CompositionMode_Source);
+        painter.fillRect(r, Qt::transparent);
+        painter.restore();
+
+        painter.setRenderHint(QPainter::Antialiasing, true);
+        painter.setClipPath(m_framelessChrome->clipPath(QRectF(r)));
+    }
+
+    const MaterialTokens& tokens = themeManager->materialTokens();
+    if (auto* backdrop = themeManager->wallpaperBackdrop()) {
+        backdrop->paintBackdrop(&painter, r, tokens.scrim, themeManager->bgScrimOpacity(), tokens.viewportTint);
+
+        // Paint Tier-1 frosted wallpaper blur underneath standard QToolBar / QStatusBar chrome
+        // so their translucent global QSS surface shows genuine frosted glass without inline setStyleSheet.
+        if (!themeManager->isReducedTransparency() && backdrop->hasWallpaper()) {
+            const qreal dpr = devicePixelRatioF();
+            const QImage blurred = backdrop->blurredImageForSize(size(), dpr, GlassTier::Chrome);
+            if (!blurred.isNull()) {
+                auto paintChromeBlurBehind = [&](const QWidget* chromeWidget) {
+                    if (!chromeWidget || !chromeWidget->isVisible() || !chromeWidget->styleSheet().isEmpty()) {
+                        return;
+                    }
+                    const QRect geo = chromeWidget->geometry();
+                    if (!geo.isValid() || geo.isEmpty()) {
+                        return;
+                    }
+                    const QRectF srcRect(static_cast<qreal>(geo.x()) * dpr, static_cast<qreal>(geo.y()) * dpr,
+                                         static_cast<qreal>(geo.width()) * dpr, static_cast<qreal>(geo.height()) * dpr);
+                    const QRectF clippedSrc = srcRect.intersected(QRectF(blurred.rect()));
+                    if (!clippedSrc.isEmpty()) {
+                        const QRectF clippedTarget(geo.x() + (clippedSrc.x() - srcRect.x()) / dpr,
+                                                   geo.y() + (clippedSrc.y() - srcRect.y()) / dpr, clippedSrc.width() / dpr,
+                                                   clippedSrc.height() / dpr);
+                        painter.drawImage(clippedTarget, blurred, clippedSrc);
+                    }
+                };
+
+                paintChromeBlurBehind(ui->mainToolBar);
+                paintChromeBlurBehind(ui->newsToolBar);
+                paintChromeBlurBehind(ui->statusBar);
+            }
+        }
+    }
+
+    if (frameless) {
+        painter.setClipping(false);
+        m_framelessChrome->paintWindowFrame(&painter, r, tokens);
+    }
+}
+
+void MainWindow::syncNewsBarVisibility(bool stateWasEmpty)
+{
+    const bool showNewsBar = APPLICATION->settings()->get("ShowNewsBar").toBool();
+    if (stateWasEmpty || !showNewsBar) {
+        ui->newsToolBar->setVisible(showNewsBar);
+    }
+}
+
+void MainWindow::updateAxelAppearance()
+{
+    auto* themeManager = APPLICATION ? APPLICATION->themeManager() : nullptr;
+    if (!themeManager) {
+        return;
+    }
+
+    const bool axelActive = themeManager->isAxelThemeActive();
+    if (m_titleBar) {
+        if (axelActive) {
+            m_titleBar->setTokens(themeManager->materialTokens());
+            m_titleBar->setBackdrop(themeManager->wallpaperBackdrop(), themeManager->isReducedTransparency());
+        } else {
+            m_titleBar->setBackdrop(nullptr, true);
+        }
+        m_titleBar->update();
+    }
+
+    if (ui->mainToolBar) {
+        ui->mainToolBar->update();
+    }
+    if (ui->instanceToolBar) {
+        ui->instanceToolBar->update();
+    }
+    if (ui->newsToolBar) {
+        ui->newsToolBar->update();
+    }
+    if (ui->statusBar) {
+        ui->statusBar->update();
+    }
+    if (view) {
+        view->update();
+        if (view->viewport()) {
+            view->viewport()->update();
+        }
+    }
+    update();
 }
 void MainWindow::setStatusBarVisibility(bool state)
 {

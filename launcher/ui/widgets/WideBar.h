@@ -4,6 +4,9 @@
 #include <QMap>
 #include <QMenu>
 #include <QToolBar>
+#include <QVariant>
+
+class QPaintEvent;
 
 class WideBar : public QToolBar {
     Q_OBJECT
@@ -28,6 +31,12 @@ class WideBar : public QToolBar {
     QMenu* createContextMenu(QWidget* parent = nullptr, const QString& title = QString());
 
     void removeAction(QAction* action);
+
+    QWidget* widgetForMenuAction(QAction* action) const;
+    bool setActionProperty(QAction* action, const char* name, const QVariant& value);
+
+   protected:
+    void paintEvent(QPaintEvent* event) override;
 
    private:
     struct BarEntry {
