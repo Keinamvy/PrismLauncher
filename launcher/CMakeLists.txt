@@ -1107,6 +1107,8 @@ SET(LAUNCHER_SOURCES
     ui/widgets/CustomCommands.h
     ui/widgets/EnvironmentVariables.cpp
     ui/widgets/EnvironmentVariables.h
+    ui/widgets/FramelessWindowChrome.cpp
+    ui/widgets/FramelessWindowChrome.h
     ui/widgets/IconLabel.cpp
     ui/widgets/IconLabel.h
     ui/widgets/JavaWizardWidget.cpp
@@ -1296,6 +1298,25 @@ if (Launcher_ENABLE_GAMEMODE)
     target_link_libraries(Launcher_logic PkgConfig::gamemode)
     # Must be public
     target_compile_definitions(Launcher_logic PUBLIC ENABLE_GAMEMODE)
+endif()
+
+if(UNIX AND NOT APPLE AND NOT CYGWIN)
+    find_package(PkgConfig QUIET)
+    if(PkgConfig_FOUND)
+        pkg_check_modules(XCB QUIET IMPORTED_TARGET xcb)
+    endif()
+    if(TARGET PkgConfig::XCB)
+        target_link_libraries(Launcher_logic PkgConfig::XCB)
+        target_compile_definitions(Launcher_logic PRIVATE PRISM_HAS_XCB=1)
+    else()
+        include(CheckIncludeFile)
+        find_library(XCB_LIBRARY NAMES xcb)
+        check_include_file("xcb/xcb.h" HAVE_XCB_H)
+        if(XCB_LIBRARY AND HAVE_XCB_H)
+            target_link_libraries(Launcher_logic ${XCB_LIBRARY})
+            target_compile_definitions(Launcher_logic PRIVATE PRISM_HAS_XCB=1)
+        endif()
+    endif()
 endif()
 
 target_link_libraries(Launcher_logic
