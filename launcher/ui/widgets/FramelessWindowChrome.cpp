@@ -44,10 +44,19 @@
 
 #include "Application.h"
 #include "settings/SettingsObject.h"
+#include "ui/themes/ThemeManager.h"
 #include "ui/themes/WallpaperBackdrop.h"
 
-#if defined(Q_OS_LINUX) && defined(PRISM_HAS_XCB)
+#ifdef Q_OS_LINUX
+#if __has_include(<QtGui/qtgui-config.h>)
+#include <QtGui/qtgui-config.h>
+#endif
+#if defined(PRISM_HAS_XCB) && defined(QT_CONFIG)
+#if QT_CONFIG(xcb)
+#define PRISM_FRAMELESS_USE_XCB 1
 #include <xcb/xcb.h>
+#endif
+#endif
 #endif
 
 namespace {
@@ -213,7 +222,7 @@ class WindowControlButton final : public QAbstractButton {
 #ifdef Q_OS_LINUX
 bool isX11CompositorRunning()
 {
-#ifdef PRISM_HAS_XCB
+#ifdef PRISM_FRAMELESS_USE_XCB
     if (!qGuiApp) {
         return false;
     }
@@ -293,6 +302,9 @@ bool FramelessWindowChrome::shouldEnable()
         return false;
     }
     if (!APPLICATION || !APPLICATION->settings()) {
+        return false;
+    }
+    if (!APPLICATION->themeManager() || !APPLICATION->themeManager()->isAxelThemeActive()) {
         return false;
     }
     return APPLICATION->settings()->get(QStringLiteral("LinuxFramelessWindow")).toBool();
