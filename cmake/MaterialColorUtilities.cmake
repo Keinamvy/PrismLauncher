@@ -128,7 +128,13 @@ target_include_directories(material_color_utilities
 )
 
 if(CMAKE_CXX_COMPILER_FRONTEND_VARIANT STREQUAL "MSVC")
-    target_compile_options(material_color_utilities PRIVATE "/FI${_MCU_ABSL_SHIM_DIR}/mcu_compat.h")
+    # Upstream cpp/cam/hct_solver.cc uses C99 compound literals `(Vec3){...}` which fail MSVC C4576
+    set(_MCU_HCT_SOLVER "${_MCU_CPP_DIR}/cam/hct_solver.cc")
+    file(READ "${_MCU_HCT_SOLVER}" _MCU_HCT_SOLVER_SRC)
+    string(REPLACE "(Vec3){" "Vec3{" _MCU_HCT_SOLVER_SRC "${_MCU_HCT_SOLVER_SRC}")
+    file(WRITE "${_MCU_HCT_SOLVER}" "${_MCU_HCT_SOLVER_SRC}")
+
+    target_compile_options(material_color_utilities PRIVATE "/FI${_MCU_ABSL_SHIM_DIR}/mcu_compat.h" /W0)
 else()
     target_compile_options(material_color_utilities PRIVATE -include "${_MCU_ABSL_SHIM_DIR}/mcu_compat.h")
 endif()

@@ -19,6 +19,7 @@
 #pragma once
 
 #include <QIcon>
+#include <QMenuBar>
 #include <QObject>
 #include <QPainterPath>
 #include <QPointer>
@@ -33,7 +34,6 @@ class QAbstractButton;
 class QEvent;
 class QHBoxLayout;
 class QLabel;
-class QMenuBar;
 class QMouseEvent;
 class QPainter;
 class QPaintEvent;
