@@ -48,6 +48,7 @@
 #include "InstanceList.h"
 #include "InstanceView.h"
 #include "icons/IconList.h"
+#include "ui/themes/ThemeManager.h"
 
 VisualGroup::VisualGroup(QString text, InstanceView* view) : view(view), text(std::move(text)), collapsed(false) {}
 
@@ -148,6 +149,73 @@ void VisualGroup::drawHeader(QPainter* painter, const QStyleOptionViewItem& opti
     const QString& iconKey = APPLICATION->instances()->getGroupIconKey(text);
     bool hasIcon = !iconKey.isEmpty();
 
+    auto* themeManager = APPLICATION ? APPLICATION->themeManager() : nullptr;
+    if (themeManager && themeManager->isAxelThemeActive()) {
+        painter->save();
+        const MaterialTokens& tokens = themeManager->materialTokens();
+
+        QRect optRect = option.rect;
+        optRect.setTop(optRect.top() + 9);
+        QFont font(QApplication::font());
+        font.setBold(true);
+        const QFontMetrics fontMetrics(font);
+        painter->setFont(font);
+        painter->setRenderHint(QPainter::Antialiasing, true);
+
+        const int arrowOffsetLeft = optRect.left() + fontMetrics.height() / 2 + 8;
+        const int iconOffsetLeft = arrowOffsetLeft + fontMetrics.height() / 2 + 10;
+        const int iconSize = static_cast<int>(fontMetrics.height() * 1.15);
+        const int textOffsetLeft = hasIcon ? (iconOffsetLeft + iconSize + 8) : iconOffsetLeft;
+        const int centerHeight = optRect.top() + fontMetrics.height() / 2;
+        const QString& textToDraw = text.isEmpty() ? QObject::tr("Ungrouped") : text;
+
+        // Disclosure chevron using M3 onSurfaceVariant.
+        {
+            QPen arrowPen(tokens.onSurfaceVariant, 1.75, Qt::SolidLine, Qt::RoundCap, Qt::RoundJoin);
+            painter->setPen(arrowPen);
+            constexpr int arrowSize = 5;
+            QPolygonF arrowPolygon;
+            if (collapsed) {
+                arrowPolygon << QPointF(arrowOffsetLeft - arrowSize * 0.5, centerHeight - arrowSize)
+                             << QPointF(arrowOffsetLeft + arrowSize * 0.5, centerHeight)
+                             << QPointF(arrowOffsetLeft - arrowSize * 0.5, centerHeight + arrowSize);
+            } else {
+                arrowPolygon << QPointF(arrowOffsetLeft - arrowSize, centerHeight - arrowSize * 0.5)
+                             << QPointF(arrowOffsetLeft, centerHeight + arrowSize * 0.5)
+                             << QPointF(arrowOffsetLeft + arrowSize, centerHeight - arrowSize * 0.5);
+            }
+            painter->drawPolyline(arrowPolygon);
+        }
+
+        // Optional group icon.
+        if (hasIcon) {
+            QRect iconRect(iconOffsetLeft, centerHeight - iconSize / 2, iconSize, iconSize);
+            QIcon icon = APPLICATION->icons()->getIcon(iconKey);
+            icon.paint(painter, iconRect, Qt::AlignLeft | Qt::AlignVCenter);
+        }
+
+        // Group title using M3 onSurface typography.
+        const int textRightLimit = optRect.right() - 8;
+        const QRect textRect(textOffsetLeft, optRect.top(), qMax(0, textRightLimit - textOffsetLeft), fontMetrics.height());
+        painter->setPen(tokens.onSurface);
+        painter->drawText(textRect, Qt::AlignLeft | Qt::AlignVCenter, textToDraw);
+
+        // Subtle horizontal divider using M3 outlineVariant.
+        const int textWidth = fontMetrics.horizontalAdvance(textToDraw);
+        const int lineStart = textOffsetLeft + textWidth + 14;
+        const int lineEnd = optRect.right() - 6;
+        if (lineStart < lineEnd) {
+            QPen dividerPen(tokens.outlineVariant, 1.0);
+            painter->setPen(dividerPen);
+            painter->setRenderHint(QPainter::Antialiasing, false);
+            const int lineY = centerHeight + 1;
+            painter->drawLine(lineStart, lineY, lineEnd, lineY);
+        }
+
+        painter->restore();
+        return;
+    }
+
     QRect optRect = option.rect;
     optRect.setTop(optRect.top() + 7);
     QFont font(QApplication::font());
@@ -247,8 +315,10 @@ int VisualGroup::headerHeight()
     font.setBold(true);
     QFontMetrics fontMetrics(font);
 
+    const bool axelActive = APPLICATION && APPLICATION->themeManager() && APPLICATION->themeManager()->isAxelThemeActive();
+    const int verticalPadding = axelActive ? 16 : 11;
     const int height = fontMetrics.height() + 1 /* 1 pixel-width gradient */
-                       + 11 /* top and bottom separation */;
+                       + verticalPadding /* top and bottom separation */;
     return height;
     /*
     int raw = view->viewport()->fontMetrics().height() + 4;

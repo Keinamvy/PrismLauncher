@@ -61,9 +61,32 @@ InstanceView::InstanceView(QWidget* parent) : QAbstractItemView(parent)
     setVerticalScrollBarPolicy(Qt::ScrollBarAsNeeded);
     setAcceptDrops(true);
     setAutoScroll(true);
+    setAttribute(Qt::WA_Hover, true);
+    setMouseTracking(true);
+    if (viewport()) {
+        viewport()->setAttribute(Qt::WA_Hover, true);
+        viewport()->setMouseTracking(true);
+    }
     setPaintCat(APPLICATION->settings()->get("TheCat").toBool());
     connect(verticalScrollBar(), &QScrollBar::valueChanged, viewport(), QOverload<>::of(&QWidget::update));
     connect(horizontalScrollBar(), &QScrollBar::valueChanged, viewport(), QOverload<>::of(&QWidget::update));
+
+    if (auto* themeManager = APPLICATION ? APPLICATION->themeManager() : nullptr) {
+        connect(themeManager, &ThemeManager::themeChanged, this, [this] {
+            updateAxelThemeAttributes();
+            if (model()) {
+                updateGeometries();
+            }
+        });
+        if (auto* backdrop = themeManager->wallpaperBackdrop()) {
+            connect(backdrop, &WallpaperBackdrop::backdropChanged, this, [this] {
+                if (viewport()) {
+                    viewport()->update();
+                }
+            });
+        }
+    }
+    updateAxelThemeAttributes();
 }
 
 InstanceView::~InstanceView()
@@ -314,6 +337,12 @@ void InstanceView::mouseMoveEvent(QMouseEvent* event)
     QPoint visualPos = event->pos();
     QPoint geometryPos = event->pos() + offset();
 
+    if (event->buttons() == Qt::NoButton && state() == NoState) {
+        updateHoveredIndex(model() ? indexAt(visualPos) : QModelIndex());
+    } else if (m_hoveredIndex.isValid()) {
+        updateHoveredIndex(QModelIndex());
+    }
+
     if (state() == ExpandingState || state() == CollapsingState) {
         return;
     }
@@ -429,6 +458,51 @@ void InstanceView::mouseDoubleClickEvent(QMouseEvent* event)
     }
 }
 
+void InstanceView::leaveEvent(QEvent* event)
+{
+    updateHoveredIndex(QModelIndex());
+    QAbstractItemView::leaveEvent(event);
+}
+
+bool InstanceView::viewportEvent(QEvent* event)
+{
+    if (event && (event->type() == QEvent::Leave || event->type() == QEvent::HoverLeave)) {
+        updateHoveredIndex(QModelIndex());
+    }
+    return QAbstractItemView::viewportEvent(event);
+}
+
+void InstanceView::updateAxelThemeAttributes()
+{
+    auto* themeManager = APPLICATION ? APPLICATION->themeManager() : nullptr;
+    const bool axelActive = themeManager && themeManager->isAxelThemeActive();
+    setAutoFillBackground(!axelActive);
+    if (viewport()) {
+        viewport()->setAutoFillBackground(!axelActive);
+        viewport()->update();
+    }
+    update();
+}
+
+void InstanceView::updateHoveredIndex(const QModelIndex& newIndex)
+{
+    if (m_hoveredIndex == newIndex) {
+        return;
+    }
+
+    const QModelIndex oldIndex = m_hoveredIndex;
+    m_hoveredIndex = newIndex;
+
+    if (viewport()) {
+        if (oldIndex.isValid() && !isIndexHidden(oldIndex)) {
+            viewport()->update(visualRect(oldIndex).adjusted(-2, -2, 2, 2));
+        }
+        if (m_hoveredIndex.isValid() && !isIndexHidden(m_hoveredIndex)) {
+            viewport()->update(visualRect(m_hoveredIndex).adjusted(-2, -2, 2, 2));
+        }
+    }
+}
+
 void InstanceView::setPaintCat(bool visible)
 {
     if (m_cat) {
@@ -470,11 +544,60 @@ void InstanceView::paintEvent([[maybe_unused]] QPaintEvent* event)
         auto innerBounds = bounds;
         innerBounds.adjust(10, 10, -10, -10);
 
+        auto* themeManager = APPLICATION ? APPLICATION->themeManager() : nullptr;
+        const bool axelActive = themeManager && themeManager->isAxelThemeActive();
+
+        painter.setFont(font);
+        auto fontMetrics = painter.fontMetrics();
+
+        if (axelActive) {
+            constexpr qreal kWelcomeRadius = 20.0;
+            auto textBounds = innerBounds.adjusted(24, 20, -24, -20);
+            if (!textBounds.isValid()) {
+                textBounds = innerBounds;
+            }
+            auto textRect = fontMetrics.boundingRect(textBounds, Qt::AlignHCenter | Qt::TextWordWrap, emptyString);
+            textRect.moveCenter(bounds.center());
+
+            auto wrapRect = textRect.adjusted(-28, -22, 28, 22);
+
+            if (!event->rect().intersects(wrapRect.adjusted(-8, -8, 8, 12))) {
+                painter.restore();
+                return;
+            }
+
+            const MaterialTokens& tokens = themeManager->materialTokens();
+            const bool reducedTransparency = themeManager->isReducedTransparency();
+
+            // Subtle soft elevation shadow beneath the frosted welcome card.
+            painter.setPen(Qt::NoPen);
+            painter.setBrush(QColor(0, 0, 0, tokens.isDark ? 42 : 20));
+            painter.drawRoundedRect(QRectF(wrapRect.translated(0, 4)).adjusted(-1.0, 0.0, 1.0, 2.0), kWelcomeRadius, kWelcomeRadius);
+            painter.setBrush(QColor(0, 0, 0, tokens.isDark ? 34 : 16));
+            painter.drawRoundedRect(QRectF(wrapRect.translated(0, 2)), kWelcomeRadius, kWelcomeRadius);
+
+            const QWidget* topWindow = viewport()->window();
+            const QPoint offsetInWindow = topWindow ? viewport()->mapTo(topWindow, wrapRect.topLeft()) : wrapRect.topLeft();
+            const QSize windowSize = topWindow ? topWindow->size() : viewport()->size();
+            const qreal dpr = (topWindow && topWindow->devicePixelRatioF() > 0.0) ? topWindow->devicePixelRatioF()
+                                                                                   : viewport()->devicePixelRatioF();
+
+            if (const auto* backdrop = themeManager->wallpaperBackdrop()) {
+                backdrop->paintFrostedRegion(&painter, wrapRect, offsetInWindow, windowSize, dpr, GlassTier::Card, tokens.glassCard,
+                                             tokens.glassBorder, tokens.glassSpecular, kWelcomeRadius, reducedTransparency);
+            }
+
+            painter.setPen(tokens.onSurface);
+            painter.setFont(font);
+            painter.drawText(textRect, Qt::AlignHCenter | Qt::TextWordWrap, emptyString);
+
+            painter.restore();
+            return;
+        }
+
         QColor background = QApplication::palette().color(QPalette::WindowText);
         QColor foreground = QApplication::palette().color(QPalette::Base);
         foreground.setAlpha(190);
-        painter.setFont(font);
-        auto fontMetrics = painter.fontMetrics();
         auto textRect = fontMetrics.boundingRect(innerBounds, Qt::AlignHCenter | Qt::TextWordWrap, emptyString);
         textRect.moveCenter(bounds.center());
 
@@ -483,6 +606,7 @@ void InstanceView::paintEvent([[maybe_unused]] QPaintEvent* event)
 
         // check if we are allowed to draw in our area
         if (!event->rect().intersects(wrapRect)) {
+            painter.restore();
             return;
         }
 
@@ -527,6 +651,11 @@ void InstanceView::paintEvent([[maybe_unused]] QPaintEvent* event)
             option.state &= ~QStyle::State_Selected;
         }
         option.state |= (index == currentIndex()) ? QStyle::State_HasFocus : QStyle::State_None;
+        if (index == m_hoveredIndex) {
+            option.state |= QStyle::State_MouseOver;
+        } else {
+            option.state &= ~QStyle::State_MouseOver;
+        }
         if (!(flags & Qt::ItemIsEnabled)) {
             option.state &= ~QStyle::State_Enabled;
         }
