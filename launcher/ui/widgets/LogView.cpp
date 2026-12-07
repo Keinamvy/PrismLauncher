@@ -34,20 +34,141 @@
  */
 
 #include "LogView.h"
+#include <QApplication>
+#include <QPalette>
 #include <QScrollBar>
 #include <QTextBlock>
 #include <QTextDocumentFragment>
+#include <QTimer>
+
+#include "Application.h"
+#include "ui/themes/ThemeManager.h"
+
+namespace {
+
+QString qssColor(const QColor& color)
+{
+    if (color.alpha() >= 255) {
+        return color.name(QColor::HexRgb);
+    }
+    return QStringLiteral("rgba(%1, %2, %3, %4)")
+        .arg(color.red())
+        .arg(color.green())
+        .arg(color.blue())
+        .arg(color.alpha());
+}
+
+}  // namespace
 
 LogView::LogView(QWidget* parent) : QPlainTextEdit(parent)
 {
     setWordWrapMode(QTextOption::WrapAtWordBoundaryOrAnywhere);
     m_defaultFormat = new QTextCharFormat(currentCharFormat());
     setUndoRedoEnabled(false);
+
+    m_themeRefreshTimer = new QTimer(this);
+    m_themeRefreshTimer->setSingleShot(true);
+    m_themeRefreshTimer->setInterval(0);
+    connect(m_themeRefreshTimer, &QTimer::timeout, this, &LogView::refreshTheme);
+
+    if (auto* app = APPLICATION_DYN; app && app->themeManager()) {
+        connect(app->themeManager(), &ThemeManager::themeChanged, this, &LogView::scheduleThemeRefresh);
+        applyThemeStyle();
+    }
 }
 
 LogView::~LogView()
 {
     delete m_defaultFormat;
+}
+
+void LogView::cancelPendingThemeRefresh()
+{
+    if (m_themeRefreshTimer && m_themeRefreshTimer->isActive()) {
+        m_themeRefreshTimer->stop();
+    }
+}
+
+void LogView::scheduleThemeRefresh()
+{
+    if (m_themeRefreshTimer && !m_themeRefreshTimer->isActive()) {
+        m_themeRefreshTimer->start();
+    }
+}
+
+void LogView::applyThemeStyle()
+{
+    QPalette pal = QApplication::palette();
+    ThemeManager* themeManager = nullptr;
+    if (auto* app = APPLICATION_DYN) {
+        themeManager = app->themeManager();
+    }
+
+    if (themeManager && themeManager->isAxelThemeActive()) {
+        const MaterialTokens& tokens = themeManager->materialTokens();
+        pal.setColor(QPalette::Base, tokens.surfaceContainerLowest);
+        pal.setColor(QPalette::Window, tokens.surfaceContainerLowest);
+        pal.setColor(QPalette::Text, tokens.onSurface);
+        pal.setColor(QPalette::WindowText, tokens.onSurface);
+        pal.setColor(QPalette::Highlight, tokens.primary);
+        pal.setColor(QPalette::HighlightedText, tokens.onPrimary);
+
+        const QColor borderColor = themeManager->isReducedTransparency() ? tokens.outlineVariant : tokens.glassBorder;
+        setStyleSheet(QStringLiteral(
+                          "LogView {\n"
+                          "    background-color: %1;\n"
+                          "    color: %2;\n"
+                          "    border: 1px solid %3;\n"
+                          "    border-radius: 12px;\n"
+                          "    selection-background-color: %4;\n"
+                          "    selection-color: %5;\n"
+                          "}\n"
+                          "LogView:focus {\n"
+                          "    border: 1px solid %4;\n"
+                          "    border-radius: 12px;\n"
+                          "}\n")
+                          .arg(qssColor(tokens.surfaceContainerLowest),
+                               qssColor(tokens.onSurface),
+                               qssColor(borderColor),
+                               qssColor(tokens.primary),
+                               qssColor(tokens.onPrimary)));
+    } else {
+        if (!styleSheet().isEmpty()) {
+            setStyleSheet(QString());
+        }
+    }
+
+    setPalette(pal);
+    if (viewport()) {
+        viewport()->setPalette(pal);
+    }
+
+    if (m_defaultFormat) {
+        QTextCharFormat updatedFormat;
+        updatedFormat.setFont(font());
+        updatedFormat.setForeground(pal.color(QPalette::Text));
+        updatedFormat.clearBackground();
+        *m_defaultFormat = updatedFormat;
+        setCurrentCharFormat(*m_defaultFormat);
+    }
+}
+
+void LogView::refreshTheme()
+{
+    cancelPendingThemeRefresh();
+    applyThemeStyle();
+
+    QScrollBar* bar = verticalScrollBar();
+    const int maxBar = bar ? bar->maximum() : 0;
+    const int valBar = bar ? bar->value() : 0;
+    const bool wasAtBottom = m_scrolling || (bar && (m_scroll ? (maxBar - valBar) <= 1 : (valBar == maxBar)));
+    m_scroll = wasAtBottom;
+
+    repopulate();
+
+    if (!wasAtBottom && bar) {
+        bar->setValue(qMin(valBar, bar->maximum()));
+    }
 }
 
 void LogView::setWordWrap(bool wrapping)

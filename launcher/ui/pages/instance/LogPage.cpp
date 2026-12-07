@@ -43,6 +43,7 @@
 #include <QIdentityProxyModel>
 #include <QScrollBar>
 #include <QShortcut>
+#include <QTimer>
 
 #include "launch/LaunchTask.h"
 #include "settings/Setting.h"
@@ -52,16 +53,23 @@
 
 #include <BuildConfig.h>
 
+LogFormatProxyModel::LogFormatProxyModel(QObject* parent) : QIdentityProxyModel(parent)
+{
+    if (auto* app = APPLICATION_DYN; app && app->themeManager()) {
+        auto* themeManager = app->themeManager();
+        m_logColors = themeManager->getLogColors();
+        connect(themeManager, &ThemeManager::themeChanged, this, [this, themeManager] { m_logColors = themeManager->getLogColors(); });
+    }
+}
+
 QVariant LogFormatProxyModel::data(const QModelIndex& index, int role) const
 {
-    const LogColors& colors = APPLICATION->themeManager()->getLogColors();
-
     switch (role) {
         case Qt::FontRole:
             return m_font;
         case Qt::ForegroundRole: {
             MessageLevel level = static_cast<MessageLevel::Enum>(QIdentityProxyModel::data(index, LogModel::LevelRole).toInt());
-            QColor result = colors.foreground.value(level);
+            QColor result = m_logColors.foreground.value(level);
 
             if (result.isValid())
                 return result;
@@ -70,7 +78,7 @@ QVariant LogFormatProxyModel::data(const QModelIndex& index, int role) const
         }
         case Qt::BackgroundRole: {
             MessageLevel level = static_cast<MessageLevel::Enum>(QIdentityProxyModel::data(index, LogModel::LevelRole).toInt());
-            QColor result = colors.background.value(level);
+            QColor result = m_logColors.background.value(level);
 
             if (result.isValid())
                 return result;
@@ -146,6 +154,16 @@ LogPage::LogPage(BaseInstance* instance, QWidget* parent) : QWidget(parent), ui(
     }
 
     ui->text->setModel(m_proxy);
+
+    m_themeRefreshTimer = new QTimer(this);
+    m_themeRefreshTimer->setSingleShot(true);
+    m_themeRefreshTimer->setInterval(0);
+    connect(m_themeRefreshTimer, &QTimer::timeout, this, &LogPage::refreshTheme);
+
+    if (auto* app = APPLICATION_DYN; app && app->themeManager()) {
+        m_proxy->setLogColors(app->themeManager()->getLogColors());
+        connect(app->themeManager(), &ThemeManager::themeChanged, this, &LogPage::scheduleThemeRefresh);
+    }
 
     // set up instance and launch process recognition
     {
@@ -223,6 +241,25 @@ void LogPage::setInstanceLaunchTaskChanged(LaunchTask* proc, bool initial)
 void LogPage::onInstanceLaunchTaskChanged(LaunchTask* proc)
 {
     setInstanceLaunchTaskChanged(proc, false);
+}
+
+void LogPage::scheduleThemeRefresh()
+{
+    ui->text->cancelPendingThemeRefresh();
+    if (m_themeRefreshTimer && !m_themeRefreshTimer->isActive()) {
+        m_themeRefreshTimer->start();
+    }
+}
+
+void LogPage::refreshTheme()
+{
+    if (m_themeRefreshTimer && m_themeRefreshTimer->isActive()) {
+        m_themeRefreshTimer->stop();
+    }
+    if (auto* app = APPLICATION_DYN; app && app->themeManager()) {
+        m_proxy->setLogColors(app->themeManager()->getLogColors());
+    }
+    ui->text->refreshTheme();
 }
 
 bool LogPage::apply()
