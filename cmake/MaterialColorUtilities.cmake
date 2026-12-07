@@ -134,6 +134,7 @@ if(CMAKE_CXX_COMPILER_FRONTEND_VARIANT STREQUAL "MSVC")
     string(REPLACE "(Vec3){" "Vec3{" _MCU_HCT_SOLVER_SRC "${_MCU_HCT_SOLVER_SRC}")
     file(WRITE "${_MCU_HCT_SOLVER}" "${_MCU_HCT_SOLVER_SRC}")
 
+    target_compile_definitions(material_color_utilities PRIVATE _USE_MATH_DEFINES)
     target_compile_options(material_color_utilities PRIVATE "/FI${_MCU_ABSL_SHIM_DIR}/mcu_compat.h" /W0)
 else()
     target_compile_options(material_color_utilities PRIVATE -include "${_MCU_ABSL_SHIM_DIR}/mcu_compat.h")
