@@ -649,6 +649,31 @@ Application::Application(int& argc, char** argv) : QApplication(argc, argv)
         m_settings->registerSetting("ApplicationTheme", QString());
         m_settings->registerSetting("BackgroundCat", QString("kitteh"));
 
+        // Axel appearance, wallpaper & chrome
+        m_settings->registerSetting("WallpaperPath", QString());
+        m_settings->registerSetting("WallpaperBlurRadius", 20);
+        m_settings->registerSetting("GlassOpacity", 72);
+        m_settings->registerSetting("BgScrimOpacity", 45);
+        m_settings->registerSetting("MaterialSeedColor", QString());
+        m_settings->registerSetting("MaterialAutoSeed", true);
+        m_settings->registerSetting("ReducedTransparency", false);
+        m_settings->registerSetting("ReducedMotion", false);
+        m_settings->registerSetting("LinuxFramelessWindow", true);
+        m_settings->registerSetting("ShowNewsBar", false);
+
+        auto clampIntSetting = [this](const QString& id, int minVal, int maxVal) {
+            bool ok = false;
+            int val = m_settings->get(id).toInt(&ok);
+            if (!ok) {
+                m_settings->reset(id);
+            } else if (val < minVal || val > maxVal) {
+                m_settings->set(id, std::clamp(val, minVal, maxVal));
+            }
+        };
+        clampIntSetting("WallpaperBlurRadius", 0, 40);
+        clampIntSetting("GlassOpacity", 40, 95);
+        clampIntSetting("BgScrimOpacity", 0, 80);
+
         // Remembered state
         m_settings->registerSetting("LastUsedGroupForNewInstance", QString());
 
@@ -1273,10 +1298,9 @@ bool Application::createSetupWizard()
         }
         if (!validWidgets) {
 #if defined(Q_OS_LINUX)
-            const QString style = "system";
+            const QString style = QStringLiteral("dark");
 #else
             const QString style = darkMode ? QStringLiteral("dark") : QStringLiteral("bright");
-
 #endif
 
             settings()->set("ApplicationTheme", style);
