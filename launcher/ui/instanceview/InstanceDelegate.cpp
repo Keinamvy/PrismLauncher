@@ -34,17 +34,21 @@
  */
 
 #include "InstanceDelegate.h"
+#include <QAbstractScrollArea>
 #include <QApplication>
 #include <QDebug>
 #include <QPainter>
 #include <QTextLayout>
 #include <QTextOption>
 #include <QtMath>
+#include <algorithm>
 
 #include <QIcon>
 #include <QTextEdit>
+#include "Application.h"
 #include "BaseInstance.h"
 #include "InstanceList.h"
+#include "ui/themes/ThemeManager.h"
 
 // Origin: Qt
 static void viewItemTextLayout(QTextLayout& textLayout, int lineWidth, qreal& height, qreal& widthUsed)
@@ -113,7 +117,7 @@ void drawBadges(QPainter* painter, const QStyleOptionViewItem& option, BaseInsta
     painter->translate(-option.rect.topLeft());
 }
 
-static QSize viewItemTextSize(const QStyleOptionViewItem* option)
+static QSize viewItemTextSize(const QStyleOptionViewItem* option, int horizontalPadding = -1)
 {
     QStyle* style = option->widget ? option->widget->style() : QApplication::style();
     QTextOption textOption;
@@ -122,8 +126,9 @@ static QSize viewItemTextSize(const QStyleOptionViewItem* option)
     textLayout.setTextOption(textOption);
     textLayout.setFont(option->font);
     textLayout.setText(option->text);
-    const int textMargin = style->pixelMetric(QStyle::PM_FocusFrameHMargin, option, option->widget) + 1;
-    QRect bounds(0, 0, 100 - 2 * textMargin, 600);
+    const int textMargin = (horizontalPadding >= 0) ? horizontalPadding
+                                                    : (style->pixelMetric(QStyle::PM_FocusFrameHMargin, option, option->widget) + 1);
+    QRect bounds(0, 0, qMax(1, 100 - 2 * textMargin), 600);
     qreal height = 0, widthUsed = 0;
     viewItemTextLayout(textLayout, bounds.width(), height, widthUsed);
     const QSize size(qCeil(widthUsed), qCeil(height));
@@ -141,6 +146,126 @@ void ListViewDelegate::paint(QPainter* painter, const QStyleOptionViewItem& opti
     opt.text = index.data().toString();
     opt.textElideMode = Qt::ElideRight;
     opt.displayAlignment = Qt::AlignTop | Qt::AlignHCenter;
+
+    auto* themeManager = APPLICATION ? APPLICATION->themeManager() : nullptr;
+    if (themeManager && themeManager->isAxelThemeActive()) {
+        constexpr qreal kCardRadius = 20.0;
+        constexpr int kCardInsetH = 2;
+        constexpr int kCardInsetTop = 1;
+        constexpr int kCardInsetBottom = 4;
+        constexpr int kCardPadH = 6;
+        constexpr int kCardPadTop = 6;
+        constexpr int kCardPadBottom = 6;
+        constexpr int kIconSize = 48;
+        constexpr int kIconTextGap = 5;
+
+        const QRect cardRect = opt.rect.adjusted(kCardInsetH, kCardInsetTop, -kCardInsetH, -kCardInsetBottom);
+        const bool isSelected = (opt.state & QStyle::State_Selected) != 0;
+        const bool isHovered = (opt.state & QStyle::State_MouseOver) != 0;
+        const bool isEnabled = (opt.state & QStyle::State_Enabled) != 0;
+        const MaterialTokens& tokens = themeManager->materialTokens();
+        const bool reducedTransparency = themeManager->isReducedTransparency();
+
+        painter->setRenderHint(QPainter::Antialiasing, true);
+
+        // Subtle soft elevation shadow beneath the frosted card.
+        const int ambientAlpha = isHovered ? (tokens.isDark ? 46 : 24) : (tokens.isDark ? 32 : 16);
+        const int contactAlpha = isHovered ? (tokens.isDark ? 52 : 28) : (tokens.isDark ? 38 : 20);
+        painter->setPen(Qt::NoPen);
+        painter->setBrush(QColor(0, 0, 0, ambientAlpha));
+        painter->drawRoundedRect(QRectF(cardRect.translated(0, 2)).adjusted(-1.0, 0.0, 1.0, 1.0), kCardRadius, kCardRadius);
+        painter->setBrush(QColor(0, 0, 0, contactAlpha));
+        painter->drawRoundedRect(QRectF(cardRect.translated(0, 1)), kCardRadius, kCardRadius);
+
+        // Map card geometry to the top-level window for aligned blurred backdrop sampling.
+        const auto* scrollArea = qobject_cast<const QAbstractScrollArea*>(opt.widget);
+        const QWidget* paintWidget = (scrollArea && scrollArea->viewport()) ? scrollArea->viewport() : opt.widget;
+        QPoint offsetInWindow = cardRect.topLeft();
+        QSize windowSize;
+        qreal dpr = (painter->device() && painter->device()->devicePixelRatioF() > 0.0) ? painter->device()->devicePixelRatioF() : 1.0;
+        if (paintWidget) {
+            if (const QWidget* topWindow = paintWidget->window()) {
+                offsetInWindow = paintWidget->mapTo(topWindow, cardRect.topLeft());
+                windowSize = topWindow->size();
+                if (topWindow->devicePixelRatioF() > 0.0) {
+                    dpr = topWindow->devicePixelRatioF();
+                }
+            } else {
+                windowSize = paintWidget->size();
+            }
+        }
+
+        const GlassTier tier = isHovered ? GlassTier::CardHover : GlassTier::Card;
+        if (const auto* backdrop = themeManager->wallpaperBackdrop()) {
+            if (isSelected) {
+                QColor selectedFill = tokens.primaryContainer;
+                if (reducedTransparency) {
+                    selectedFill.setAlpha(255);
+                } else {
+                    selectedFill.setAlphaF(std::clamp(themeManager->glassOpacity(), 0.40, 0.95));
+                }
+                backdrop->paintFrostedRegion(painter, cardRect, offsetInWindow, windowSize, dpr, tier, selectedFill, QColor(),
+                                             tokens.glassSpecular, kCardRadius, reducedTransparency);
+
+                // 1.5px M3 primary accent ring with constant 20px radius (no shape-morphing).
+                const QRectF ringRect = QRectF(cardRect).adjusted(0.75, 0.75, -0.75, -0.75);
+                const qreal ringRadius = std::max(0.0, kCardRadius - 0.75);
+                painter->setBrush(Qt::NoBrush);
+                painter->setPen(QPen(tokens.primary, 1.5));
+                painter->drawRoundedRect(ringRect, ringRadius, ringRadius);
+            } else {
+                const QColor surfaceTint = isHovered ? tokens.glassCardHover : tokens.glassCard;
+                backdrop->paintFrostedRegion(painter, cardRect, offsetInWindow, windowSize, dpr, tier, surfaceTint, tokens.glassBorder,
+                                             tokens.glassSpecular, kCardRadius, reducedTransparency);
+            }
+        }
+
+        // Draw instance icon.
+        const QIcon::Mode mode = isEnabled ? QIcon::Normal : QIcon::Disabled;
+        const QIcon::State state = (opt.state & QStyle::State_Open) ? QIcon::On : QIcon::Off;
+        const QRect iconbox(cardRect.left() + kCardPadH, cardRect.top() + kCardPadTop, cardRect.width() - 2 * kCardPadH, kIconSize);
+        opt.icon.paint(painter, iconbox, Qt::AlignCenter, mode, state);
+
+        // Draw instance label with M3 text roles.
+        QColor textColor = isSelected ? tokens.onPrimaryContainer : tokens.onSurface;
+        if (!isEnabled) {
+            textColor.setAlphaF(0.38);
+        }
+        painter->setPen(textColor);
+
+        const QRect textRect = cardRect.adjusted(kCardPadH, kCardPadTop + kIconSize + kIconTextGap, -kCardPadH, -kCardPadBottom);
+        QTextOption textOption;
+        textOption.setWrapMode(QTextOption::WrapAtWordBoundaryOrAnywhere);
+        textOption.setTextDirection(opt.direction);
+        textOption.setAlignment(QStyle::visualAlignment(opt.direction, opt.displayAlignment));
+        QTextLayout textLayout;
+        textLayout.setTextOption(textOption);
+        textLayout.setFont(opt.font);
+        textLayout.setText(opt.text);
+
+        qreal width = 0;
+        qreal height = 0;
+        viewItemTextLayout(textLayout, textRect.width(), height, width);
+
+        const QRect layoutRect =
+            QStyle::alignedRect(opt.direction, opt.displayAlignment, QSize(textRect.width(), int(height)), textRect);
+        const QPointF position = layoutRect.topLeft();
+        for (int i = 0; i < textLayout.lineCount(); ++i) {
+            const QTextLine line = textLayout.lineAt(i);
+            line.draw(painter, position);
+        }
+
+        // Draw status badges inset inside the rounded card bounds.
+        auto instance = (BaseInstance*)index.data(InstanceList::InstancePointerRole).value<void*>();
+        if (instance) {
+            QStyleOptionViewItem badgeOpt = opt;
+            badgeOpt.rect = cardRect.adjusted(4, 4, -4, -4);
+            drawBadges(painter, badgeOpt, instance, mode, state);
+        }
+
+        painter->restore();
+        return;
+    }
 
     QStyle* style = opt.widget ? opt.widget->style() : QApplication::style();
 
@@ -220,6 +345,13 @@ QSize ListViewDelegate::sizeHint(const QStyleOptionViewItem& option, const QMode
     opt.textElideMode = Qt::ElideRight;
     opt.displayAlignment = Qt::AlignTop | Qt::AlignHCenter;
 
+    if (APPLICATION && APPLICATION->themeManager() && APPLICATION->themeManager()->isAxelThemeActive()) {
+        constexpr int kCardHorizontalPad = 8;  // kCardInsetH (2) + kCardPadH (6)
+        const QSize szz = viewItemTextSize(&opt, kCardHorizontalPad);
+        const int height = 1 + 6 + 48 + 5 + szz.height() + 6 + 4;
+        return QSize(100, height);
+    }
+
     QStyle* style = opt.widget ? opt.widget->style() : QApplication::style();
     const int textMargin = style->pixelMetric(QStyle::PM_FocusFrameHMargin, &option, opt.widget) + 1;
     int height = 48 + textMargin * 2 + 5;  // TODO: turn constants into variables
@@ -265,7 +397,11 @@ void ListViewDelegate::updateEditorGeometry(QWidget* editor,
 {
     const int iconSize = 48;
     QRect textRect = option.rect;
-    textRect.adjust(0, iconSize + 5, 0, 0);
+    if (APPLICATION && APPLICATION->themeManager() && APPLICATION->themeManager()->isAxelThemeActive()) {
+        textRect.adjust(8, 1 + 6 + iconSize + 5, -8, -(6 + 4));
+    } else {
+        textRect.adjust(0, iconSize + 5, 0, 0);
+    }
     editor->setGeometry(textRect);
 }
 
