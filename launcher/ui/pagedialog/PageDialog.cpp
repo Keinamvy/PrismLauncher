@@ -16,10 +16,12 @@
 #include "PageDialog.h"
 
 #include <QDialogButtonBox>
+#include <QGuiApplication>
 #include <QKeyEvent>
 #include <QPaintEvent>
 #include <QPainter>
 #include <QPushButton>
+#include <QScreen>
 #include <QStyle>
 #include <QVBoxLayout>
 
@@ -97,6 +99,15 @@ PageDialog::PageDialog(BasePageProvider* pageProvider, QString defaultId, QWidge
     }
 
     restoreGeometry(QByteArray::fromBase64(APPLICATION->settings()->get("PagedGeometry").toString().toUtf8()));
+
+    if (const QScreen* scr = screen() ? screen() : QGuiApplication::primaryScreen()) {
+        const QRect avail = scr->availableGeometry();
+        const int maxW = qMax(640, static_cast<int>(avail.width() * 0.90));
+        const int maxH = qMax(480, static_cast<int>(avail.height() * 0.88));
+        if (width() > maxW || height() > maxH) {
+            resize(qMin(width(), maxW), qMin(height(), maxH));
+        }
+    }
 }
 
 void PageDialog::updateAxelChrome()
